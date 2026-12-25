@@ -1,26 +1,165 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --led-color: #ff4f86;
+  --kartela-accent: #e4572e;
+  --kartela-ink: #ffffff;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  body {
+    font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+    overflow-x: clip;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.font-neon {
+  font-family: var(--font-neon), cursive, sans-serif;
+}
+
+.font-display {
+  font-family: var(--font-display), var(--font-inter), sans-serif;
+}
+
+.font-stencil {
+  font-family: var(--font-stencil), sans-serif;
+}
+
+/* Tema 2: Realistic dark brick wall + LED glow */
+.led-brick-wall {
+  background-color: #12080d;
+  background-image:
+    radial-gradient(ellipse 68% 58% at 50% 46%, color-mix(in srgb, var(--led-color) 36%, transparent), transparent 72%),
+    radial-gradient(ellipse 95% 95% at 50% 45%, transparent 35%, rgba(7, 4, 8, 0.92)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='56'%3E%3Crect width='120' height='56' fill='%2314090f'/%3E%3Cg fill='%2323111a'%3E%3Crect x='1' y='1' width='57' height='25' rx='1'/%3E%3Crect x='61' y='1' width='57' height='25' rx='1' fill='%23291420'/%3E%3Crect x='-29' y='29' width='57' height='25' rx='1' fill='%231f0f17'/%3E%3Crect x='31' y='29' width='57' height='25' rx='1'/%3E%3Crect x='91' y='29' width='57' height='25' rx='1' fill='%2325121c'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.led-brick-wall.is-off {
+  background-image:
+    radial-gradient(ellipse 95% 95% at 50% 45%, transparent 35%, rgba(7, 4, 8, 0.94)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='56'%3E%3Crect width='120' height='56' fill='%2312080d'/%3E%3Cg fill='%231e0f17'%3E%3Crect x='1' y='1' width='57' height='25' rx='1'/%3E%3Crect x='61' y='1' width='57' height='25' rx='1' fill='%2322111a'/%3E%3Crect x='-29' y='29' width='57' height='25' rx='1' fill='%231b0d14'/%3E%3Crect x='31' y='29' width='57' height='25' rx='1'/%3E%3Crect x='91' y='29' width='57' height='25' rx='1' fill='%231f0f17'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.neon-char {
+  display: inline-block;
+  white-space: pre;
+  color: color-mix(in srgb, var(--led-color) 20%, #ffffff);
+  text-shadow:
+    0 0 0.03em #ffffff,
+    0 0 0.08em var(--led-color),
+    0 0 0.18em var(--led-color),
+    0 0 0.42em var(--led-color),
+    0 0 0.9em color-mix(in srgb, var(--led-color) 70%, transparent),
+    0.05em 0.09em 0.04em rgba(0, 0, 0, 0.75);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .neon-char {
+    animation: neon-ignite 0.65s steps(1) var(--delay, 0s) both;
+  }
+}
+
+@keyframes neon-ignite {
+  0%, 18% { opacity: 0.25; }
+  25%, 100% { opacity: 1; }
+}
+
+.is-off .neon-char {
+  animation: none;
+  color: color-mix(in srgb, var(--led-color) 18%, #736870);
+  text-shadow: 0.04em 0.08em 0.04em rgba(0, 0, 0, 0.85);
+  opacity: 0.72;
+}
+
+/* Tema 8: Realistic architectural facade textures */
+.facade-brick {
+  background-image:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.55)),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 1px, transparent 1px 14px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 32px);
+}
+
+.facade-composite {
+  background-image:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0%, transparent 45%, rgba(0, 0, 0, 0.32) 100%),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.42) 0 2px, transparent 2px 72px),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.32) 0 2px, transparent 2px 64px);
+}
+
+.facade-stone {
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.45)),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.35) 0 2px, transparent 2px 36px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px 48px);
+}
+
+.facade-wood {
+  background-image:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.5)),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.34) 0 3px, rgba(255, 255, 255, 0.05) 3px 6px, transparent 6px 14px);
+}
+
+.facade-concrete {
+  background-image:
+    radial-gradient(circle at 25% 25%, rgba(255, 255, 255, 0.06), transparent 60%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 58px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 92px);
+}
+
+.facade-glass {
+  background-image:
+    linear-gradient(125deg, rgba(255, 255, 255, 0.14) 0%, transparent 32%, rgba(56, 189, 248, 0.08) 55%, rgba(0, 0, 0, 0.45) 100%),
+    repeating-linear-gradient(90deg, rgba(15, 23, 42, 0.65) 0 3px, transparent 3px 68px),
+    repeating-linear-gradient(0deg, rgba(15, 23, 42, 0.55) 0 3px, transparent 3px 54px);
+}
+
+/* Performance: defer off-screen rendering for below-the-fold heavy sections */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 760px;
+}
+
+/* View Transition for Tasarım 10 Color Swatch Fan */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* Infinite smooth architectural street marquee */
+@keyframes street-marquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.street-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .street-track.is-running {
+    animation: street-marquee 48s linear infinite;
+  }
+}
+
+/* Custom slim scrollbars for studio panels */
+.studio-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+}
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
 }
