@@ -32,9 +32,9 @@ interface Canvas2DStageProps {
 }
 
 type DragState =
-  | { mode: 'move'; id: string; x0: number; y0: number; ex0: number; ey0: number }
-  | { mode: 'resize'; id: string; cx: number; cy: number; d0: number; h0: number; w0: number; isText: boolean }
-  | { mode: 'rotate'; id: string; cx: number; cy: number; a0: number; rot0: number };
+  | { mode: 'move'; id: string; x0: number; y0: number; ex0: number; ey0: number; moved: boolean }
+  | { mode: 'resize'; id: string; cx: number; cy: number; d0: number; h0: number; w0: number; isText: boolean; moved: boolean }
+  | { mode: 'rotate'; id: string; cx: number; cy: number; a0: number; rot0: number; moved: boolean };
 
 export function Canvas2DStage({
   st,
@@ -51,6 +51,7 @@ export function Canvas2DStage({
 }: Canvas2DStageProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<DragState | null>(null);
+  const lastTapRef = useRef<{ id: string; time: number } | null>(null);
   const [zoom, setZoom] = useState(1);
   const [snapGuide, setSnapGuide] = useState<{ x: boolean; y: boolean }>({ x: false, y: false });
   const [inlineEditId, setInlineEditId] = useState<string | null>(null);
@@ -113,6 +114,7 @@ export function Canvas2DStage({
         h0: selectedEl.h,
         w0: selectedEl.w || selectedEl.h,
         isText: selectedEl.type === 'text',
+        moved: false,
       };
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
@@ -129,6 +131,7 @@ export function Canvas2DStage({
         cy: selectedEl.y,
         a0,
         rot0: selectedEl.rot || 0,
+        moved: false,
       };
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
@@ -138,17 +141,34 @@ export function Canvas2DStage({
     if (!target) {
       onSelect(null);
       setInlineEditId(null);
+      lastTapRef.current = null;
       return;
     }
     const id = target.getAttribute('data-id');
     if (!id) return;
     const el = st.els.find((x: any) => x.id === id);
     if (!el) return;
+
+    // Reliable double-click / double-tap detection even across SVG re-renders
+    const now = performance.now();
+    if (
+      el.type === 'text' &&
+      lastTapRef.current &&
+      lastTapRef.current.id === id &&
+      now - lastTapRef.current.time < 380
+    ) {
+      lastTapRef.current = null;
+      onSelect(id);
+      setInlineEditId(id);
+      return;
+    }
+    lastTapRef.current = { id, time: now };
+
     onSelect(id);
     if (el.locked) return;
 
     const pt = toSvgCoords(e.clientX, e.clientY);
-    dragRef.current = { mode: 'move', id, x0: pt.x, y0: pt.y, ex0: el.x, ey0: el.y };
+    dragRef.current = { mode: 'move', id, x0: pt.x, y0: pt.y, ex0: el.x, ey0: el.y, moved: false };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
@@ -158,6 +178,8 @@ export function Canvas2DStage({
     const pt = toSvgCoords(e.clientX, e.clientY);
 
     if (d.mode === 'move') {
+      if (!d.moved && Math.hypot(pt.x - d.x0, pt.y - d.y0) < 0.8) return;
+      d.moved = true;
       let nx = +(d.ex0 + (pt.x - d.x0)).toFixed(1);
       let ny = +(d.ey0 + (pt.y - d.y0)).toFixed(1);
       const sx = Math.abs(nx) < 3;
@@ -173,6 +195,7 @@ export function Canvas2DStage({
         }
       }, false);
     } else if (d.mode === 'resize') {
+      d.moved = true;
       const dist = Math.max(2, Math.hypot(pt.x - d.cx, pt.y - d.cy));
       const scale = Math.max(0.2, Math.min(5, dist / d.d0));
       onMutate((s) => {
@@ -186,6 +209,7 @@ export function Canvas2DStage({
         }
       }, false);
     } else if (d.mode === 'rotate') {
+      d.moved = true;
       const a = Math.atan2(pt.y - d.cy, pt.x - d.cx);
       let deg = Math.round(d.rot0 + ((a - d.a0) * 180) / Math.PI);
       const nearest15 = Math.round(deg / 15) * 15;
@@ -199,9 +223,10 @@ export function Canvas2DStage({
 
   const handlePointerUp = () => {
     if (dragRef.current) {
+      const didMove = dragRef.current.moved;
       dragRef.current = null;
       setSnapGuide({ x: false, y: false });
-      onMutate(() => {}, true);
+      if (didMove) onMutate(() => {}, true);
     }
   };
 

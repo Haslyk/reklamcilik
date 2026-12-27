@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   BookmarkPlus,
   Box,
   Check,
@@ -14,6 +16,7 @@ import {
   EyeOff,
   FileDown,
   FolderOpen,
+  GripVertical,
   Link2,
   Loader2,
   Lock,
@@ -103,6 +106,8 @@ export function SignStudio() {
   const [fontsLoaded, setFontsLoaded] = useState(false);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [iconQuery, setIconQuery] = useState('');
+  const [dragLayerId, setDragLayerId] = useState<string | null>(null);
+  const [overLayerId, setOverLayerId] = useState<string | null>(null);
 
   // Share link, PDF, and localStorage drafts
   const [shareUrl, setShareUrl] = useState<string>('');
@@ -561,6 +566,28 @@ export function SignStudio() {
       s.els = s.els.filter((x: any) => x.id !== id);
     });
     setSelId(null);
+  };
+
+  // Layer ordering helpers: last element in st.els renders on TOP (front)
+  const moveLayerBy = (id: string, delta: 1 | -1) => {
+    mutate((s) => {
+      const idx = s.els.findIndex((x: any) => x.id === id);
+      const nextIdx = idx + delta;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= s.els.length) return;
+      const [item] = s.els.splice(idx, 1);
+      s.els.splice(nextIdx, 0, item);
+    });
+  };
+
+  const reorderLayerTo = (dragId: string, targetId: string) => {
+    if (!dragId || !targetId || dragId === targetId) return;
+    mutate((s) => {
+      const from = s.els.findIndex((x: any) => x.id === dragId);
+      const to = s.els.findIndex((x: any) => x.id === targetId);
+      if (from < 0 || to < 0) return;
+      const [item] = s.els.splice(from, 1);
+      s.els.splice(to, 0, item);
+    });
   };
 
   const updateSelected = (fn: (el: any) => void) => {
@@ -1058,75 +1085,129 @@ export function SignStudio() {
                   />
                 </div>
 
-                {/* Layers */}
-                <ul className="space-y-1">
-                  {st.els.map((el: any) => {
-                    const active = selectedEl?.id === el.id;
-                    const label =
-                      el.type === 'text'
-                        ? el.text.replace(/\n/g, ' ') || 'Yazı'
-                        : el.type === 'icon'
-                          ? 'Simge'
-                          : el.type === 'shape'
-                            ? 'Şekil'
-                            : el.type === 'qr'
-                              ? 'QR Kod'
-                              : 'Logo';
-                    return (
-                      <li
-                        key={el.id}
-                        className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 transition ${
-                          active
-                            ? 'border-slate-900 bg-slate-900 text-white'
-                            : 'border-slate-200 bg-slate-50 text-slate-700'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setSelId(el.id)}
-                          className="flex-1 truncate text-left font-semibold"
+                {/* Draggable Layers (Top of list = Frontmost layer on sign) */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <span>Katmanlar (Üstteki önde görünür)</span>
+                    <span>Sürükle</span>
+                  </div>
+                  <ul className="space-y-1">
+                    {[...st.els].reverse().map((el: any, revIdx: number) => {
+                      const active = selectedEl?.id === el.id;
+                      const isOver = overLayerId === el.id && dragLayerId !== el.id;
+                      const isTop = revIdx === 0;
+                      const isBottom = revIdx === st.els.length - 1;
+                      const label =
+                        el.type === 'text'
+                          ? el.text.replace(/\n/g, ' ') || 'Yazı'
+                          : el.type === 'icon'
+                            ? 'Simge'
+                            : el.type === 'shape'
+                              ? 'Şekil'
+                              : el.type === 'qr'
+                                ? 'QR Kod'
+                                : 'Logo';
+                      return (
+                        <li
+                          key={el.id}
+                          draggable
+                          onDragStart={() => setDragLayerId(el.id)}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (overLayerId !== el.id) setOverLayerId(el.id);
+                          }}
+                          onDragLeave={() => {
+                            if (overLayerId === el.id) setOverLayerId(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (dragLayerId) reorderLayerTo(dragLayerId, el.id);
+                            setDragLayerId(null);
+                            setOverLayerId(null);
+                          }}
+                          onDragEnd={() => {
+                            setDragLayerId(null);
+                            setOverLayerId(null);
+                          }}
+                          className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 transition ${
+                            isOver
+                              ? 'border-amber-500 ring-2 ring-amber-300'
+                              : active
+                                ? 'border-slate-900 bg-slate-900 text-white'
+                                : 'border-slate-200 bg-slate-50 text-slate-700'
+                          } ${dragLayerId === el.id ? 'opacity-50' : ''}`}
                         >
-                          {label}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            mutate((s) => {
-                              const t = s.els.find((x: any) => x.id === el.id);
-                              if (t) t.hidden = !t.hidden;
-                            })
-                          }
-                          className="p-1 opacity-75 hover:opacity-100"
-                        >
-                          {el.hidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            mutate((s) => {
-                              const t = s.els.find((x: any) => x.id === el.id);
-                              if (t) t.locked = !t.locked;
-                            })
-                          }
-                          className="p-1 opacity-75 hover:opacity-100"
-                        >
-                          {el.locked ? <Lock className="h-3.5 w-3.5 text-amber-400" /> : <Unlock className="h-3.5 w-3.5" />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            mutate((s) => {
-                              s.els = s.els.filter((x: any) => x.id !== el.id);
-                            })
-                          }
-                          className="p-1 text-rose-500 hover:opacity-100"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
+                          <span
+                            className="cursor-grab p-0.5 opacity-55 hover:opacity-100 active:cursor-grabbing"
+                            title="Sürükleyerek sırayı değiştir"
+                          >
+                            <GripVertical className="h-3.5 w-3.5" />
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSelId(el.id)}
+                            className="flex-1 truncate text-left font-semibold"
+                          >
+                            {label}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isTop}
+                            onClick={() => moveLayerBy(el.id, 1)}
+                            title="Öne getir (Üste al)"
+                            className="p-0.5 opacity-70 hover:opacity-100 disabled:opacity-25"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBottom}
+                            onClick={() => moveLayerBy(el.id, -1)}
+                            title="Arkaya gönder (Alta al)"
+                            className="p-0.5 opacity-70 hover:opacity-100 disabled:opacity-25"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              mutate((s) => {
+                                const t = s.els.find((x: any) => x.id === el.id);
+                                if (t) t.hidden = !t.hidden;
+                              })
+                            }
+                            className="p-0.5 opacity-75 hover:opacity-100"
+                          >
+                            {el.hidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              mutate((s) => {
+                                const t = s.els.find((x: any) => x.id === el.id);
+                                if (t) t.locked = !t.locked;
+                              })
+                            }
+                            className="p-0.5 opacity-75 hover:opacity-100"
+                          >
+                            {el.locked ? <Lock className="h-3.5 w-3.5 text-amber-400" /> : <Unlock className="h-3.5 w-3.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              mutate((s) => {
+                                s.els = s.els.filter((x: any) => x.id !== el.id);
+                              })
+                            }
+                            className="p-0.5 text-rose-500 hover:opacity-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
 
                 {/* Selected Element Controls */}
                 {selectedEl && (
