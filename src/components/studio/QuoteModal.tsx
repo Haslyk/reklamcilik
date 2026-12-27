@@ -1,22 +1,25 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { X, Copy, Check, MessageCircle } from 'lucide-react';
+import { X, Copy, Check, MessageCircle, FileDown, Loader2 } from 'lucide-react';
 import { buildTechnicalRows } from '@/lib/studio/presets';
+import { exportDesignPDF } from '@/lib/studio/pdfExport';
 
 interface QuoteModalProps {
   open: boolean;
   onClose: () => void;
   state: any;
   assets: Record<string, any>;
+  images: Record<string, HTMLImageElement>;
 }
 
-export function QuoteModal({ open, onClose, state, assets }: QuoteModalProps) {
+export function QuoteModal({ open, onClose, state, assets, images }: QuoteModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
   const [copied, setCopied] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
 
   useEffect(() => {
     const dlg = dialogRef.current;
@@ -29,13 +32,13 @@ export function QuoteModal({ open, onClose, state, assets }: QuoteModalProps) {
 
   const buildBriefText = () => {
     const lines = [
-      'Merhaba, 3D Tabela Tasarım Stüdyosu üzerinden tasarım oluşturdum. Teklif almak istiyorum:',
+      'Merhaba, tabela tasarım stüdyosundan teklif almak istiyorum:',
       '',
       ...rows.map(([k, v]) => `• ${k}: ${v}`),
     ];
     if (name.trim()) lines.push('', `Ad / Firma: ${name.trim()}`);
     if (phone.trim()) lines.push(`Telefon: ${phone.trim()}`);
-    if (note.trim()) lines.push(`Ek Not: ${note.trim()}`);
+    if (note.trim()) lines.push(`Not: ${note.trim()}`);
     return lines.join('\n');
   };
 
@@ -45,7 +48,20 @@ export function QuoteModal({ open, onClose, state, assets }: QuoteModalProps) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Fallback ignored
+      // ignore
+    }
+  };
+
+  const handleDownloadPDF = async () => {
+    setPdfBusy(true);
+    try {
+      await exportDesignPDF(state, assets, images, {
+        name: name.trim(),
+        phone: phone.trim(),
+        note: note.trim(),
+      });
+    } finally {
+      setPdfBusy(false);
     }
   };
 
@@ -61,86 +77,95 @@ export function QuoteModal({ open, onClose, state, assets }: QuoteModalProps) {
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}
-      className="m-auto w-[min(94vw,660px)] rounded-2xl border border-white/15 bg-[#0f131d] p-0 text-slate-100 shadow-2xl backdrop:bg-black/75 backdrop:backdrop-blur-sm"
+      className="m-auto w-[min(94vw,680px)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/55 backdrop:backdrop-blur-sm"
     >
-      <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
-        <div>
-          <h2 className="font-display text-lg font-bold text-white">Üretim Teknik Özeti &amp; Teklif</h2>
-          <p className="text-xs text-slate-400">Tüm ölçüler ve katmanlar otomatik olarak hesaplandı.</p>
-        </div>
+      <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+        <h2 className="font-display text-base font-bold text-slate-900">Teklif &amp; PDF Özeti</h2>
         <button
           type="button"
           onClick={onClose}
           aria-label="Kapat"
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
+          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
         >
           <X className="h-5 w-5" />
         </button>
       </div>
 
       <div className="max-h-[65vh] space-y-5 overflow-y-auto px-6 py-5 studio-scroll">
-        <dl className="divide-y divide-white/10 rounded-xl border border-white/10 bg-slate-950/60 text-xs">
+        <dl className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-slate-50 text-xs">
           {rows.map(([k, v]) => (
             <div key={k} className="grid grid-cols-[140px_1fr] gap-3 px-4 py-2.5">
-              <dt className="font-semibold text-slate-400">{k}</dt>
-              <dd className="text-slate-100">{v}</dd>
+              <dt className="font-semibold text-slate-500">{k}</dt>
+              <dd className="font-medium text-slate-900">{v}</dd>
             </div>
           ))}
         </dl>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs">
-            <span className="font-semibold text-slate-300">Ad Soyad / Firma</span>
+            <span className="font-semibold text-slate-700">Ad Soyad / Firma</span>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Örn: Ahmet Yılmaz"
-              className="rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-amber-400"
+              placeholder="Ahmet Yılmaz"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-amber-500"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs">
-            <span className="font-semibold text-slate-300">Telefon Numaranız</span>
+            <span className="font-semibold text-slate-700">Telefon</span>
             <input
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="05XX XXX XX XX"
-              className="rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-amber-400"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-amber-500"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs sm:col-span-2">
-            <span className="font-semibold text-slate-300">Ek Not (İl/İlçe, montaj katı vb.)</span>
+            <span className="font-semibold text-slate-700">Not (İl/İlçe, montaj detayı)</span>
             <input
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Örn: İstanbul Kadıköy, 1. kat cephe montajı"
-              className="rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-amber-400"
+              placeholder="İstanbul Kadıköy, 1. kat cephe"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-amber-500"
             />
           </label>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-white/10 bg-slate-950/60 px-6 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
         <button
           type="button"
-          onClick={handleCopy}
-          className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-bold text-slate-200 transition hover:bg-white/10"
+          onClick={handleDownloadPDF}
+          disabled={pdfBusy}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-900 bg-slate-900 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-60"
         >
-          {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-          {copied ? 'Kopyalandı!' : 'Özeti Kopyala'}
+          {pdfBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}
+          {pdfBusy ? 'PDF Hazırlanıyor...' : 'PDF İndir (2D + 3D)'}
         </button>
 
-        <a
-          href={waHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-lg transition hover:bg-emerald-400"
-        >
-          <MessageCircle className="h-4 w-4" />
-          WhatsApp ile Teklif Al
-        </a>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+          >
+            {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+            {copied ? 'Kopyalandı' : 'Kopyala'}
+          </button>
+
+          <a
+            href={waHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
+          >
+            <MessageCircle className="h-4 w-4" />
+            WhatsApp
+          </a>
+        </div>
       </div>
     </dialog>
   );
