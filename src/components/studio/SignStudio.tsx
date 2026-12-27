@@ -6,16 +6,20 @@ import { useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowRight,
+  BookmarkPlus,
   Box,
   Check,
   Copy,
   Eye,
   EyeOff,
   FileDown,
+  FolderOpen,
   Link2,
   Loader2,
   Lock,
+  Maximize2,
   MessageSquareText,
+  PenTool,
   Plus,
   QrCode,
   Redo2,
@@ -38,15 +42,24 @@ import {
 } from '@/lib/studio/share';
 import { exportDesignPDF } from '@/lib/studio/pdfExport';
 import { Canvas2DStage } from './Canvas2DStage';
-import { Preview3DModal } from './Preview3DModal';
+import { Stage3D } from './Stage3D';
 import { QuoteModal } from './QuoteModal';
 
+const DRAFTS_KEY = 'etiketagtr-studio-drafts-v1';
+
+interface SavedDraft {
+  id: string;
+  name: string;
+  date: string;
+  state: any;
+}
+
 const STEPS = [
-  { id: 0, label: 'Model' },
-  { id: 1, label: 'Zemin' },
-  { id: 2, label: 'İçerik' },
-  { id: 3, label: 'Harf & Işık' },
-  { id: 4, label: 'Montaj & Özet' },
+  { id: 0, label: 'Model', title: 'Model & Ölçü', scope: 'Şablon • Sistem • En/Boy • Form • Çerçeve' },
+  { id: 1, label: 'Zemin', title: 'Zemin & Renk', scope: 'Malzeme • Yüzey • Renk • Desen • Panel Işığı' },
+  { id: 2, label: 'İçerik', title: 'Yazı, Simge & Logo', scope: 'Metin • Font • Boyut • Simge • QR • Logo' },
+  { id: 3, label: 'Harf & Işık', title: 'Harf & LED Işık', scope: 'Üretim • Derinlik • Renk • LED • Animasyon' },
+  { id: 4, label: 'Montaj & Özet', title: 'Montaj, Paylaş & PDF', scope: 'Montaj • Cephe • Taslak • Link • PDF' },
 ] as const;
 
 const PANEL_SHAPES = [
@@ -78,21 +91,24 @@ export function SignStudio() {
   const [images, setImages] = useState<Record<string, HTMLImageElement>>({});
   const [selId, setSelId] = useState<string | null>(null);
 
-  // Guided step-by-step state: can go back freely, cannot skip ahead past maxStep
+  // Live 2D / 3D Switcher (Client-side WebGL — 0% server load)
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
+
+  // 5-Step guided wizard: cannot skip ahead, can always go back
   const [step, setStep] = useState<number>(0);
   const [maxStep, setMaxStep] = useState<number>(0);
   const [stepError, setStepError] = useState<string>('');
 
   const [version, setVersion] = useState(1);
   const [fontsLoaded, setFontsLoaded] = useState(false);
-  const [preview3DOpen, setPreview3DOpen] = useState(false);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [iconQuery, setIconQuery] = useState('');
 
-  // Share link & PDF export states
+  // Share link, PDF, and localStorage drafts
   const [shareUrl, setShareUrl] = useState<string>('');
   const [shareCopied, setShareCopied] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [drafts, setDrafts] = useState<SavedDraft[]>([]);
 
   const histRef = useRef<string[]>([]);
   const futRef = useRef<string[]>([]);
@@ -102,7 +118,17 @@ export function SignStudio() {
   const logoInputRef = useRef<HTMLInputElement>(null);
   const wallPhotoInputRef = useRef<HTMLInputElement>(null);
 
-  // Initialize from shared link (#design= / ?design=) OR query params
+  // Load local drafts on mount
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(DRAFTS_KEY);
+      if (raw) setDrafts(JSON.parse(raw));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Initialize from shared link or query params
   useEffect(() => {
     ensureFontSource();
     let cancelled = false;
@@ -115,7 +141,6 @@ export function SignStudio() {
           setSt(decoded.state);
           setAssets(decoded.assets);
           setSelId(decoded.state.els[0]?.id || null);
-          // Load any embedded images
           for (const [k, a] of Object.entries(decoded.assets)) {
             if (a?.kind === 'img' && a.src) {
               const img = new Image();
@@ -126,7 +151,6 @@ export function SignStudio() {
               img.src = a.src;
             }
           }
-          // Shared link opens with all steps unlocked so recipient can continue editing anywhere
           setMaxStep(STEPS.length - 1);
           setStep(2);
           setVersion((v) => v + 1);
@@ -254,7 +278,65 @@ export function SignStudio() {
     });
   };
 
-  // Validate current step before unlocking the next step
+  // Feature from aslan-reklam-site: Auto-fit all elements cleanly inside current panel width & height
+  const fitContentToPanel = () => {
+    mutate((s) => {
+      const cb = G.contentBounds(s, assets);
+      if (!cb || cb.w <= 0 || cb.h <= 0) return;
+      const targetW = (s.panel.on ? s.panel.w : cb.w) * 0.82;
+      const targetH = (s.panel.on ? s.panel.h : cb.h) * 0.78;
+      const k = Math.min(targetW / cb.w, targetH / cb.h);
+      const cx = cb.x + cb.w / 2;
+      const cy = cb.y + cb.h / 2;
+      for (const e of s.els) {
+        e.x = +((e.x - cx) * k).toFixed(1);
+        e.y = +((e.y - cy) * k).toFixed(1);
+        if (e.type === 'text') {
+          e.h = Math.max(2, +(e.h * k).toFixed(1));
+          e.track = +(e.track * k).toFixed(2);
+        } else {
+          e.w = Math.max(3, +(e.w * k).toFixed(1));
+          e.h = Math.max(3, +(e.h * k).toFixed(1));
+        }
+      }
+    });
+  };
+
+  // Feature from aslan-reklam-site: Save & Load local drafts
+  const saveDraft = () => {
+    const firstText = st.els.find((e: any) => e.type === 'text')?.text?.replace(/\n/g, ' ').trim();
+    const draft: SavedDraft = {
+      id: 'd' + Date.now(),
+      name: (firstText || st.name || 'Tabela Taslağı').slice(0, 26),
+      date: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+      state: structuredClone(st),
+    };
+    const next = [draft, ...drafts].slice(0, 8);
+    setDrafts(next);
+    try {
+      localStorage.setItem(DRAFTS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore quota
+    }
+  };
+
+  const loadDraft = (d: SavedDraft) => {
+    setSt(M.sanitize(d.state));
+    setSelId(d.state.els?.[0]?.id || null);
+    setMaxStep(STEPS.length - 1);
+    setVersion((v) => v + 1);
+  };
+
+  const deleteDraft = (id: string) => {
+    const next = drafts.filter((d) => d.id !== id);
+    setDrafts(next);
+    try {
+      localStorage.setItem(DRAFTS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
   const validateStep = (idx: number): string => {
     if (idx === 0 && st.panel.on) {
       if (!st.panel.w || st.panel.w < 20 || !st.panel.h || st.panel.h < 15) {
@@ -302,7 +384,7 @@ export function SignStudio() {
       setShareCopied(true);
       setTimeout(() => setShareCopied(false), 2200);
     } catch {
-      // user can still copy from displayed box
+      // fallback shown in input
     }
   };
 
@@ -328,13 +410,24 @@ export function SignStudio() {
         depth: st.panel.d,
         area: (st.panel.w * st.panel.h) / 1e4,
         letterCount: 0,
+        maxLetterH: 0,
+        readabilityMeters: 0,
         hasLight: true,
       };
     }
     try {
       return computeSignMetrics(st, assets);
     } catch {
-      return { width: st.panel.w, height: st.panel.h, depth: st.panel.d, area: 0, letterCount: 0, hasLight: false };
+      return {
+        width: st.panel.w,
+        height: st.panel.h,
+        depth: st.panel.d,
+        area: 0,
+        letterCount: 0,
+        maxLetterH: 0,
+        readabilityMeters: 0,
+        hasLight: false,
+      };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [st, assets, fontsLoaded, version]);
@@ -484,11 +577,13 @@ export function SignStudio() {
       ? M.FONTS.find((f: any) => f.id === selectedEl.font) || M.FONTS[0]
       : null;
 
+  const activeStepMeta = STEPS[step];
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-900">
-      {/* CLEAN LIGHT HEADER + STEPPER */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2.5">
-        <div className="flex items-center gap-3">
+      {/* CLEAN LIGHT HEADER + STEPPER + 2D/3D SWITCHER */}
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 bg-white px-4 py-2.5">
+        <div className="flex items-center gap-2.5">
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
@@ -496,9 +591,6 @@ export function SignStudio() {
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Ana Sayfa</span>
           </Link>
-          <span className="hidden md:inline font-display text-xs font-bold tracking-wider text-slate-900">
-            TABELA STÜDYOSU
-          </span>
         </div>
 
         {/* 5-Step Guided Stepper */}
@@ -513,6 +605,7 @@ export function SignStudio() {
                 type="button"
                 disabled={isLocked}
                 onClick={() => handleStepClick(s.id)}
+                title={s.scope}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${
                   isCurrent
                     ? 'bg-slate-900 text-white shadow-sm'
@@ -538,7 +631,7 @@ export function SignStudio() {
           })}
         </nav>
 
-        {/* Right Header Actions */}
+        {/* Undo/Redo + Instant 2D / 3D Switcher */}
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -559,21 +652,59 @@ export function SignStudio() {
             <Redo2 className="h-4 w-4" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => setPreview3DOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-slate-800"
-          >
-            <Box className="h-3.5 w-3.5 text-amber-400" />
-            <span>3D Önizle</span>
-          </button>
+          {/* 2D / 3D Live Toggle */}
+          <div className="flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setViewMode('2d')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 transition ${
+                viewMode === '2d'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <PenTool className="h-3.5 w-3.5" />
+              2D
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('3d')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 transition ${
+                viewMode === '3d'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Box className="h-3.5 w-3.5 text-amber-400" />
+              3D Canlı
+            </button>
+          </div>
         </div>
       </header>
 
       {/* MAIN WORKSPACE */}
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* LEFT LIGHT STEP PANEL */}
-        <aside className="flex h-[46vh] w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:h-auto lg:w-[385px] lg:border-b-0 lg:border-r">
+        <aside className="flex h-[46vh] w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:h-auto lg:w-[390px] lg:border-b-0 lg:border-r">
+          {/* Active Step Header — Clearly shows step number & what is changed here */}
+          <div className="shrink-0 border-b border-slate-200 bg-slate-50/80 px-5 py-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700">
+                Adım {step + 1} / {STEPS.length} — {activeStepMeta.title}
+              </span>
+              <span className="text-[10px] font-bold text-slate-400">
+                %{Math.round(((step + 1) / STEPS.length) * 100)}
+              </span>
+            </div>
+            <div className="mt-1 text-[11px] font-medium text-slate-500">{activeStepMeta.scope}</div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                className="h-full rounded-full bg-amber-500 transition-all duration-300"
+                style={{ width: `${((step + 1) / STEPS.length) * 100}%` }}
+              />
+            </div>
+          </div>
+
           <div className="studio-scroll flex-1 space-y-5 overflow-y-auto p-5 text-xs">
             {/* STEP 1: MODEL & ÖLÇÜ */}
             {step === 0 && (
@@ -656,6 +787,15 @@ export function SignStudio() {
                         />
                       </label>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={fitContentToPanel}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                      Yazıları Bu Ölçüye Sığdır
+                    </button>
 
                     <div>
                       <span className="mb-1.5 block text-[10px] font-semibold text-slate-500">Form</span>
@@ -926,9 +1066,9 @@ export function SignStudio() {
                       el.type === 'text'
                         ? el.text.replace(/\n/g, ' ') || 'Yazı'
                         : el.type === 'icon'
-                          ? `Simge`
+                          ? 'Simge'
                           : el.type === 'shape'
-                            ? `Şekil`
+                            ? 'Şekil'
                             : el.type === 'qr'
                               ? 'QR Kod'
                               : 'Logo';
@@ -1381,7 +1521,7 @@ export function SignStudio() {
               </>
             )}
 
-            {/* STEP 5: MONTAJ, PAYLAŞIM & PDF / TEKLİF */}
+            {/* STEP 5: MONTAJ, TASLAKLAR, PAYLAŞIM & PDF */}
             {step === 4 && (
               <>
                 <div className="space-y-2">
@@ -1507,21 +1647,12 @@ export function SignStudio() {
                   </div>
                 </div>
 
-                {/* Final Actions: 3D Preview, Share Link, PDF, Quote */}
-                <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
-                  <button
-                    type="button"
-                    onClick={() => setPreview3DOpen(true)}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800"
-                  >
-                    <Box className="h-4 w-4 text-amber-400" />
-                    3D Modeli İncele
-                  </button>
-
+                {/* Final Actions: Share Link, Save Draft, PDF, Quote */}
+                <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
                   <button
                     type="button"
                     onClick={handleCreateShareLink}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white py-2.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
                   >
                     {shareCopied ? (
                       <Check className="h-4 w-4 text-emerald-600" />
@@ -1547,7 +1678,6 @@ export function SignStudio() {
                           setTimeout(() => setShareCopied(false), 1800);
                         }}
                         className="shrink-0 p-1 text-slate-600 hover:text-slate-950"
-                        title="Kopyala"
                       >
                         <Copy className="h-3.5 w-3.5" />
                       </button>
@@ -1559,20 +1689,65 @@ export function SignStudio() {
                       type="button"
                       onClick={handleQuickPDF}
                       disabled={pdfBusy}
-                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white py-2.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
                     >
                       {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />}
-                      PDF İndir
+                      PDF (2D+3D)
                     </button>
                     <button
                       type="button"
                       onClick={() => setQuoteOpen(true)}
-                      className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-700"
+                      className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white transition hover:bg-emerald-700"
                     >
                       <MessageSquareText className="h-3.5 w-3.5" />
                       Teklif Al
                     </button>
                   </div>
+                </div>
+
+                {/* Local Drafts Manager (from aslan-reklam-site) */}
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-600">Kayıtlı Taslaklar</span>
+                    <button
+                      type="button"
+                      onClick={saveDraft}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-slate-800"
+                    >
+                      <BookmarkPlus className="h-3 w-3" />
+                      Kaydet
+                    </button>
+                  </div>
+                  {drafts.length === 0 ? (
+                    <p className="text-[11px] text-slate-400">Henüz kayıtlı taslak yok.</p>
+                  ) : (
+                    <ul className="space-y-1">
+                      {drafts.map((d) => (
+                        <li
+                          key={d.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => loadDraft(d)}
+                            className="flex flex-1 items-center gap-1.5 truncate text-left font-semibold text-slate-700 hover:text-slate-950"
+                          >
+                            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                            <span className="truncate">{d.name}</span>
+                            <span className="text-[10px] text-slate-400">{d.date}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteDraft(d.id)}
+                            className="p-0.5 text-slate-400 hover:text-rose-600"
+                            aria-label="Taslağı sil"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </>
             )}
@@ -1584,7 +1759,7 @@ export function SignStudio() {
             )}
           </div>
 
-          {/* STEP NAVIGATION FOOTER (Back / Next) */}
+          {/* STEP NAVIGATION FOOTER */}
           <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3">
             <button
               type="button"
@@ -1595,10 +1770,6 @@ export function SignStudio() {
               <ArrowLeft className="h-3.5 w-3.5" />
               Geri
             </button>
-
-            <span className="text-[11px] font-semibold text-slate-400">
-              {step + 1} / {STEPS.length}
-            </span>
 
             {step < STEPS.length - 1 ? (
               <button
@@ -1622,22 +1793,35 @@ export function SignStudio() {
           </div>
         </aside>
 
-        {/* RIGHT STAGE: LIGHT 2D CANVAS + BOTTOM METRICS */}
+        {/* RIGHT STAGE: LIVE 2D OR LIVE 3D VIEW + BOTTOM METRICS */}
         <section className="flex min-h-0 flex-1 flex-col">
-          <Canvas2DStage
-            st={st}
-            assets={assets}
-            images={images}
-            fontsLoaded={fontsLoaded}
-            version={version}
-            selId={selId}
-            onSelect={setSelId}
-            onMutate={mutate}
-            onDuplicateSelected={duplicateSelected}
-            onDeleteSelected={deleteSelected}
-            onDownloadSVG={handleDownloadSVG}
-          />
+          {viewMode === '2d' ? (
+            <Canvas2DStage
+              st={st}
+              assets={assets}
+              images={images}
+              fontsLoaded={fontsLoaded}
+              version={version}
+              selId={selId}
+              onSelect={setSelId}
+              onMutate={mutate}
+              onDuplicateSelected={duplicateSelected}
+              onDeleteSelected={deleteSelected}
+              onDownloadSVG={handleDownloadSVG}
+            />
+          ) : (
+            <div className="min-h-0 flex-1">
+              <Stage3D
+                state={st}
+                assets={assets}
+                images={images}
+                version={version}
+                onToggleNight={() => mutate((s) => (s.scene.night = !s.scene.night))}
+              />
+            </div>
+          )}
 
+          {/* Bottom Metrics + Quick Actions */}
           <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-4 py-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-[11px] font-bold text-slate-900">
@@ -1646,9 +1830,11 @@ export function SignStudio() {
               <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
                 {formatNum(metrics.area, 2)} m²
               </span>
-              <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-                {metrics.letterCount} Harf
-              </span>
+              {metrics.readabilityMeters > 0 && (
+                <span className="rounded-lg bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
+                  Okunma: ~{metrics.readabilityMeters} m
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -1658,7 +1844,7 @@ export function SignStudio() {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
               >
                 {shareCopied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Link2 className="h-3.5 w-3.5" />}
-                {shareCopied ? 'Kopyalandı' : 'Bağlantı Oluştur'}
+                {shareCopied ? 'Kopyalandı' : 'Bağlantı'}
               </button>
               <button
                 type="button"
@@ -1673,19 +1859,6 @@ export function SignStudio() {
         </section>
       </div>
 
-      {/* ON-DEMAND 3D PREVIEW MODAL */}
-      <Preview3DModal
-        open={preview3DOpen}
-        onClose={() => setPreview3DOpen(false)}
-        onOpenQuote={() => setQuoteOpen(true)}
-        state={st}
-        assets={assets}
-        images={images}
-        version={version}
-        onToggleNight={() => mutate((s) => (s.scene.night = !s.scene.night))}
-      />
-
-      {/* QUOTE + PDF MODAL */}
       <QuoteModal
         open={quoteOpen}
         onClose={() => setQuoteOpen(false)}

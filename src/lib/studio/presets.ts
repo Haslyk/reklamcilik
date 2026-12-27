@@ -233,11 +233,15 @@ export function computeSignMetrics(st: any, assets: Record<string, any>) {
   const P = G.panelGeom(st, assets);
   const area = P ? G.totalArea(P.polys) / 1e4 : (b.w * b.h) / 1e4;
   let letterCount = 0;
+  let maxLetterH = 0;
   let hasLight = Boolean(st.panel.on && (st.panel.light.inner || st.panel.light.edge));
 
   for (const e of st.els) {
     if (e.hidden) continue;
-    if (e.type === 'text') letterCount += Array.from(e.text.replace(/\s/g, '')).length;
+    if (e.type === 'text') {
+      letterCount += Array.from(e.text.replace(/\s/g, '')).length;
+      if (e.h > maxLetterH) maxLetterH = e.h;
+    }
     if (e.light && e.light.mode !== 'none') hasLight = true;
   }
 
@@ -246,6 +250,8 @@ export function computeSignMetrics(st: any, assets: Record<string, any>) {
     ...st.els.filter((e: any) => !e.hidden).map((e: any) => (e.gap || 0) + (e.depth || 0))
   );
   const depth = (st.panel.on ? st.panel.d : 0) + maxElDepth;
+  // Pratik tabela okunma mesafesi: her 1 metre için ~0.8 cm harf yüksekliği
+  const readabilityMeters = maxLetterH > 0 ? Math.round(maxLetterH / 0.8) : 0;
 
   return {
     width: b.w,
@@ -253,6 +259,8 @@ export function computeSignMetrics(st: any, assets: Record<string, any>) {
     depth,
     area,
     letterCount,
+    maxLetterH,
+    readabilityMeters,
     hasLight,
   };
 }
@@ -265,6 +273,9 @@ export function buildTechnicalRows(st: any, assets: Record<string, any>): [strin
     ['Genel Ölçü (G × Y × D)', `${formatNum(m.width)} × ${formatNum(m.height)} × ${formatNum(m.depth)} cm`],
     ['Yüzey Alanı', `${formatNum(m.area, 2)} m²`],
     ['Toplam Harf Sayısı', `${m.letterCount} karakter`],
+    ...(m.readabilityMeters > 0
+      ? ([['Rahat Okunma Mesafesi', `~${m.readabilityMeters} metre`]] as [string, string][])
+      : []),
   ];
 
   if (p.on) {
